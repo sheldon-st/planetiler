@@ -505,6 +505,19 @@ class GeoUtilsTest {
     assertEquals("null", GeoUtils.envelopeToString(null));
   }
 
+  @Test
+  void testGeodeticProjectionConversions() {
+    try {
+      GeoUtils.setTileProjection(new GeodeticProjection());
+      assertEquals(0.5, GeoUtils.getWorldX(0), 1e-9);
+      assertEquals(0.5, GeoUtils.getWorldY(0), 1e-9);
+      assertEquals(180, GeoUtils.getWorldLon(1), 1e-9);
+      assertEquals(-90, GeoUtils.getWorldLat(1), 1e-9);
+    } finally {
+      GeoUtils.setTileProjection(new WebMercatorProjection());
+    }
+  }
+
   @ParameterizedTest
   @CsvSource(
     textBlock = """

@@ -93,6 +93,15 @@ case $AREA in
     ;;
 esac
 
+# Optional: set tile grid projection. Examples:
+#   --tiles_crs=EPSG:3857 (default)
+#   --tiles_crs=EPSG:4326 (geodetic grid)
+# if [[ "${PLANETILER_ARGS[*]}" != *"--tiles_crs="* ]]; then
+#   # default to 3857 unless user provided one in passthrough args
+#   PLANETILER_ARGS+=("--tiles_crs=EPSG:3857")
+#     ;;
+# esac
+
 JVM_ARGS="-XX:+UseParallelGC $MEMORY"
 
 echo "Running planetiler with:"

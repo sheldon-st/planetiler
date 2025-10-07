@@ -34,7 +34,6 @@ import org.locationtech.jts.geom.TopologyException;
 import org.locationtech.jts.geom.impl.PackedCoordinateSequence;
 import org.locationtech.jts.geom.impl.PackedCoordinateSequenceFactory;
 import org.locationtech.jts.geom.util.GeometryFixer;
-import org.locationtech.jts.geom.util.GeometryTransformer;
 import org.locationtech.jts.io.WKBReader;
 import org.locationtech.jts.io.WKTReader;
 import org.locationtech.jts.precision.GeometryPrecisionReducer;
@@ -51,6 +50,8 @@ public class GeoUtils {
   public static final PrecisionModel TILE_PRECISION = new PrecisionModel(4096d / 256d);
   public static final GeometryFactory JTS_FACTORY = new GeometryFactory(PackedCoordinateSequenceFactory.DOUBLE_FACTORY);
 
+  private static volatile TileProjection TILE_PROJECTION = new WebMercatorProjection();
+
   public static final Geometry EMPTY_GEOMETRY = JTS_FACTORY.createGeometryCollection();
   public static final CoordinateSequence EMPTY_COORDINATE_SEQUENCE = new PackedCoordinateSequence.Double(0, 2, 0);
   public static final Point EMPTY_POINT = JTS_FACTORY.createPoint();
@@ -63,41 +64,9 @@ public class GeoUtils {
   private static final double AVERAGE_WORLD_RADIUS_METERS = 6_371_008.8;
   public static final double WORLD_CIRCUMFERENCE_METERS = Math.PI * 2 * WORLD_RADIUS_METERS_AT_EQUATOR;
   private static final double RADIANS_PER_DEGREE = Math.PI / 180;
-  private static final double DEGREES_PER_RADIAN = 180 / Math.PI;
   private static final double LOG2 = Math.log(2);
   private static final double AREA_FACTOR = AVERAGE_WORLD_RADIUS_METERS * AVERAGE_WORLD_RADIUS_METERS / 2;
-  /**
-   * Transform web mercator coordinates where top-left corner of the planet is (0,0) and bottom-right is (1,1) to
-   * latitude/longitude coordinates.
-   */
-  private static final GeometryTransformer UNPROJECT_WORLD_COORDS = new GeometryTransformer() {
-    @Override
-    protected CoordinateSequence transformCoordinates(CoordinateSequence coords, Geometry parent) {
-      CoordinateSequence copy = new PackedCoordinateSequence.Double(coords.size(), 2, 0);
-      for (int i = 0; i < coords.size(); i++) {
-        copy.setOrdinate(i, 0, getWorldLon(coords.getX(i)));
-        copy.setOrdinate(i, 1, getWorldLat(coords.getY(i)));
-      }
-      return copy;
-    }
-  };
-  /**
-   * Transform latitude/longitude coordinates to web mercator where top-left corner of the planet is (0,0) and
-   * bottom-right is (1,1).
-   */
-  private static final GeometryTransformer PROJECT_WORLD_COORDS = new GeometryTransformer() {
-    @Override
-    protected CoordinateSequence transformCoordinates(CoordinateSequence coords, Geometry parent) {
-      CoordinateSequence copy = new PackedCoordinateSequence.Double(coords.size(), 2, 0);
-      for (int i = 0; i < coords.size(); i++) {
-        copy.setOrdinate(i, 0, getWorldX(coords.getX(i)));
-        copy.setOrdinate(i, 1, getWorldY(coords.getY(i)));
-      }
-      return copy;
-    }
-  };
-  private static final double MAX_LAT = getWorldLat(-0.1);
-  private static final double MIN_LAT = getWorldLat(1.1);
+  // MAX/MIN latitude are handled by the active TileProjection implementation
   // to pack latitude/longitude into a single long, we round them to 31 bits of precision
   private static final double QUANTIZED_WORLD_SIZE = Math.pow(2, 31);
   private static final double HALF_QUANTIZED_WORLD_SIZE = QUANTIZED_WORLD_SIZE / 2;
@@ -120,7 +89,7 @@ public class GeoUtils {
    * corner of the planet is (0,0) and bottom-right is (1,1).
    */
   public static Geometry latLonToWorldCoords(Geometry geom) {
-    return PROJECT_WORLD_COORDS.transform(geom);
+    return TILE_PROJECTION.latLonToWorld(geom);
   }
 
   /**
@@ -128,7 +97,7 @@ public class GeoUtils {
    * bottom-right is (1,1) to latitude/longitude.
    */
   public static Geometry worldToLatLonCoords(Geometry geom) {
-    return UNPROJECT_WORLD_COORDS.transform(geom);
+    return TILE_PROJECTION.worldToLatLon(geom);
   }
 
   /**
@@ -136,11 +105,7 @@ public class GeoUtils {
    * and bottom-right is (1,1) to latitude/longitude.
    */
   public static Envelope toLatLonBoundsBounds(Envelope worldBounds) {
-    return new Envelope(
-      getWorldLon(worldBounds.getMinX()),
-      getWorldLon(worldBounds.getMaxX()),
-      getWorldLat(worldBounds.getMinY()),
-      getWorldLat(worldBounds.getMaxY()));
+    return TILE_PROJECTION.toLatLonBounds(worldBounds);
   }
 
   /**
@@ -148,12 +113,7 @@ public class GeoUtils {
    * top-left corner of the planet is (0,0) and bottom-right is (1,1).
    */
   public static Envelope toWorldBounds(Envelope lonLatBounds) {
-    return new Envelope(
-      getWorldX(lonLatBounds.getMinX()),
-      getWorldX(lonLatBounds.getMaxX()),
-      getWorldY(lonLatBounds.getMinY()),
-      getWorldY(lonLatBounds.getMaxY())
-    );
+    return TILE_PROJECTION.toWorldBounds(lonLatBounds);
   }
 
   /**
@@ -161,7 +121,7 @@ public class GeoUtils {
    * side, 1 is the international date line on the east side, and 0.5 is the prime meridian.
    */
   public static double getWorldLon(double x) {
-    return x * 360 - 180;
+    return TILE_PROJECTION.worldXToLon(x);
   }
 
   /**
@@ -169,8 +129,7 @@ public class GeoUtils {
    * equator, and 1 is the south edge of the map.
    */
   public static double getWorldLat(double y) {
-    double n = Math.PI - 2 * Math.PI * y;
-    return DEGREES_PER_RADIAN * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return TILE_PROJECTION.worldYToLat(y);
   }
 
   /**
@@ -178,7 +137,7 @@ public class GeoUtils {
    * side, 1 is the international date line on the east side, and 0.5 is the prime meridian.
    */
   public static double getWorldX(double longitude) {
-    return (longitude + 180) / 360;
+    return TILE_PROJECTION.lonToWorldX(longitude);
   }
 
   /**
@@ -186,14 +145,7 @@ public class GeoUtils {
    * equator, and 1 is the south edge of the map.
    */
   public static double getWorldY(double latitude) {
-    if (latitude <= MIN_LAT) {
-      return 1.1;
-    }
-    if (latitude >= MAX_LAT) {
-      return -0.1;
-    }
-    double sin = Math.sin(latitude * RADIANS_PER_DEGREE);
-    return 0.5 - 0.25 * Math.log((1 + sin) / (1 - sin)) / Math.PI;
+    return TILE_PROJECTION.latToWorldY(latitude);
   }
 
   /**
@@ -708,6 +660,18 @@ public class GeoUtils {
     return envelope == null ? "null" :
       ("Envelope(" + envelope.getMinX() + ',' + envelope.getMinY() + ',' + envelope.getMaxX() + ',' +
         envelope.getMaxY() + ')');
+  }
+
+  /** Returns the active {@link TileProjection}. */
+  public static TileProjection tileProjection() {
+    return TILE_PROJECTION;
+  }
+
+  /** Sets the active {@link TileProjection} globally. */
+  public static void setTileProjection(TileProjection projection) {
+    if (projection != null) {
+      TILE_PROJECTION = projection;
+    }
   }
 
   private static final Pattern COORDINATE_ORDER_SUFFIX = Pattern.compile(":(lat|lon)_first$");

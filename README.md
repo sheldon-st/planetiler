@@ -215,6 +215,18 @@ download regularly-updated tilesets.
   and [Esri Shapefiles](https://en.wikipedia.org/wiki/Shapefile) data sources
 - Writes to [MBTiles](https://github.com/mapbox/mbtiles-spec/blob/master/1.3/spec.md) or
   or [PMTiles](https://github.com/protomaps/PMTiles) output.
+  
+### Output projection (tile grid)
+
+- By default, tiles are generated in a Web Mercator grid (EPSG:3857).
+- To generate tiles in a geodetic WGS84 grid (EPSG:4326), run with:
+
+```bash
+--tiles_crs=EPSG:4326
+```
+
+- This switch affects the tile addressing/grid and all world/latlon conversions internally. Metadata will include `planetiler:tiles_crs`.
+- The option is flexible by design; additional CRS choices can be wired to custom projections in the future.
 - Java-based [Profile API](planetiler-core/src/main/java/com/onthegomap/planetiler/Profile.java) to customize how source
   elements map to vector tile features, and post-process generated tiles
   using [JTS geometry utilities](https://github.com/locationtech/jts)

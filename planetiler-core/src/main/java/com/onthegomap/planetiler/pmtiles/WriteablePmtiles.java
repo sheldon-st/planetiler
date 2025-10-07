@@ -168,7 +168,7 @@ public final class WriteablePmtiles implements WriteableTileArchive {
       var outputFormat =
         TileArchiveMetadata.MVT_FORMAT.equals(formatString) ? Pmtiles.TileType.MVT : Pmtiles.TileType.UNKNOWN;
 
-      var bounds = tileArchiveMetadata.bounds() == null ? GeoUtils.WORLD_LAT_LON_BOUNDS : tileArchiveMetadata.bounds();
+      var bounds = tileArchiveMetadata.bounds() == null ? GeoUtils.toLatLonBoundsBounds(GeoUtils.WORLD_BOUNDS) : tileArchiveMetadata.bounds();
       var center = tileArchiveMetadata.center() == null ? bounds.centre() : tileArchiveMetadata.center();
       int zoom = (int) Math.ceil(tileArchiveMetadata.zoom() == null ? GeoUtils.getZoomFromLonLatBounds(bounds) :
         tileArchiveMetadata.zoom());

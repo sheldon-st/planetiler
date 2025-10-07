@@ -10,6 +10,9 @@ import com.onthegomap.planetiler.collection.LongLongMap;
 import com.onthegomap.planetiler.collection.LongLongMultimap;
 import com.onthegomap.planetiler.config.Arguments;
 import com.onthegomap.planetiler.config.PlanetilerConfig;
+import com.onthegomap.planetiler.geo.GeoUtils;
+import com.onthegomap.planetiler.geo.GeodeticProjection;
+import com.onthegomap.planetiler.geo.WebMercatorProjection;
 import com.onthegomap.planetiler.reader.GeoPackageReader;
 import com.onthegomap.planetiler.reader.NaturalEarthReader;
 import com.onthegomap.planetiler.reader.ShapefileReader;
@@ -118,11 +121,21 @@ public class Planetiler {
   private int wikidataUpdateLimit = 0;
   private final boolean fetchOsmTileStats;
   private TileArchiveMetadata tileArchiveMetadata;
+  private String tilesCrs;
 
   private Planetiler(Arguments arguments) {
     this.arguments = arguments;
     stats = arguments.getStats();
     overallTimer = stats.startStageQuietly("overall");
+    // Set tiles projection before any bounds/extents are computed
+    tilesCrs = arguments.getString("tiles_crs",
+      "CRS for output tile grid (e.g. EPSG:3857 or EPSG:4326)", "EPSG:3857");
+    if (tilesCrs != null && tilesCrs.toUpperCase().contains("4326")) {
+      GeoUtils.setTileProjection(new GeodeticProjection());
+    } else {
+      GeoUtils.setTileProjection(new WebMercatorProjection());
+      tilesCrs = "EPSG:3857";
+    }
     config = PlanetilerConfig.from(arguments);
     if (config.color() != null) {
       AnsiColors.setUseColors(config.color());
@@ -864,6 +877,7 @@ public class Planetiler {
     }
     // must construct this after bounds providers are added in order to infer bounds from the input source if not provided
     tileArchiveMetadata = new TileArchiveMetadata(profile, config);
+    tileArchiveMetadata.setExtraMetadata("planetiler:tiles_crs", tilesCrs);
 
     try (WriteableTileArchive archive = TileArchives.newWriter(output, config)) {
       featureGroup =
